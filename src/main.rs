@@ -1,11 +1,8 @@
 //! Entry point and configuration for minigrep.
 //!
-//! Usage: minigrep <query> <file_path> [true|1]
+//! Usage: minigrep <query> <file_path>
 //!
-//! Case sensitivity is controlled by:
-//!   - A CLI flag as the 3rd argument ("true" or "1")
-//!   - The IGNORE_CASE environment variable
-//!   CLI takes precedence over the environment variable.
+//! Case sensitivity is controlled by the IGNORE_CASE environment variable.
 
 use std::env;
 use std::error::Error;
@@ -15,10 +12,7 @@ use std::process;
 use minigrep::{search, search_case_insensitive};
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
-
-    let config = Config::build(&args).unwrap_or_else(|err| {
-        // eprintln! writes to stderr, keeping stdout clean for piping
+    let config = Config::build(env::args()).unwrap_or_else(|err| {
         eprintln!("Problem parsing arguments: {err}");
         process::exit(1);
     });
@@ -36,29 +30,21 @@ pub struct Config {
 }
 
 impl Config {
-    fn build(args: &[String]) -> Result<Config, &'static str> {
-        if args.len() < 3 {
-            return Err("not enough arguments");
-        }
+    // Accepts any iterator over Strings, e.g. env::args()
+    fn build(mut args: impl Iterator<Item = String>) -> Result<Config, &'static str> {
+        args.next(); // skip the program name
 
-        let query = args[1].clone();
-        let file_path = args[2].clone();
-
-        // Env var is set = ignore case, regardless of its value
-        let ignore_case_env = env::var("IGNORE_CASE").is_ok();
-
-        // Optional 3rd argument: "true" or "1" enables case-insensitive search
-        let ignore_case_cli = args
-            .get(3)
-            .map(|v| v == "true" || v == "1")
-            .unwrap_or(false);
-
-        // CLI flag wins; falls back to env var if no flag provided
-        let ignore_case = if ignore_case_cli {
-            ignore_case_cli
-        } else {
-            ignore_case_env
+        let query = match args.next() {
+            Some(arg) => arg,
+            None => return Err("Didn't get a query string"),
         };
+
+        let file_path = match args.next() {
+            Some(arg) => arg,
+            None => return Err("Didn't get a file path"),
+        };
+
+        let ignore_case = env::var("IGNORE_CASE").is_ok();
 
         Ok(Config {
             query,
@@ -72,10 +58,11 @@ fn run(config: Config) -> Result<(), Box<dyn Error>> {
     // Box<dyn Error> allows returning any error type without knowing it at compile time
     let contents = fs::read_to_string(config.file_path)?;
 
+    // search returns a lazy iterator, collect() aligns types for the if/else arms
     let results = if config.ignore_case {
         search_case_insensitive(&config.query, &contents)
     } else {
-        search(&config.query, &contents)
+        search(&config.query, &contents).collect()
     };
 
     for line in results {

@@ -1,30 +1,19 @@
 //! Core search logic for minigrep.
 //! Provides case-sensitive and case-insensitive line matching against a query string.
 
-pub fn search<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
-    // Lifetime 'a ties returned slices to `contents`, not `query`
-    let mut results = Vec::new();
-
-    for line in contents.lines() {
-        if line.contains(query) {
-            results.push(line);
-        }
-    }
-    results
+// `move` transfers ownership of `query` into the closure so the
+// returned lazy iterator can outlive this function call.
+pub fn search<'a>(query: &str, contents: &'a str) -> impl Iterator<Item = &'a str> {
+    contents.lines().filter(move |line| line.contains(query))
 }
 
 pub fn search_case_insensitive<'a>(query: &str, contents: &'a str) -> Vec<&'a str> {
-    // Shadowing `query` with an owned lowercase version
-    let query = query.to_lowercase();
-    let mut results = Vec::new();
+    let query = query.to_lowercase(); // shadowed as owned String for lowercase comparison
 
-    for line in contents.lines() {
-        // Both sides lowercased so comparison is truly case-insensitive
-        if line.to_lowercase().contains(&query) {
-            results.push(line);
-        }
-    }
-    results
+    contents
+        .lines()
+        .filter(|line| line.to_lowercase().contains(&query))
+        .collect()
 }
 
 #[cfg(test)]
@@ -40,7 +29,8 @@ safe, fast, productive.
 Pick three.
 Duct tape.";
 
-        assert_eq!(vec!["safe, fast, productive."], search(query, contents));
+        // search returns a lazy iterator, so use .eq() for element-wise comparison
+        assert!(search(query, contents).eq(vec!["safe, fast, productive."]));
     }
 
     #[test]
